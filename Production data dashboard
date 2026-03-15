@@ -1,0 +1,160 @@
+"""
+Production Data Dashboard
+Visualizes simulated production metrics: output, uptime, and pressure readings.
+Run: python dashboard.py
+"""
+
+import random
+import datetime
+import matplotlib.pyplot as plt
+import matplotlib.gridspec as gridspec
+import matplotlib.dates as mdates
+
+
+# ── Data Generation ────────────────────────────────────────────────────────────
+
+def generate_production_data(days: int = 30) -> dict:
+    """Simulate daily production data for the past `days` days."""
+    today = datetime.date.today()
+    dates = [today - datetime.timedelta(days=i) for i in range(days - 1, -1, -1)]
+
+    random.seed(42)
+    data = {
+        "dates": dates,
+        "output_bbl": [round(random.uniform(800, 1200) + (i * 2), 1) for i in range(days)],
+        "uptime_pct": [round(random.uniform(88, 99.5), 1) for _ in range(days)],
+        "pressure_psi": [round(random.uniform(1800, 2400), 0) for _ in range(days)],
+    }
+    return data
+
+
+def refresh_data(data: dict) -> dict:
+    """Simulate a real-time refresh by appending a new day's reading."""
+    last_date = data["dates"][-1]
+    data["dates"].append(last_date + datetime.timedelta(days=1))
+    data["output_bbl"].append(round(random.uniform(800, 1200), 1))
+    data["uptime_pct"].append(round(random.uniform(88, 99.5), 1))
+    data["pressure_psi"].append(round(random.uniform(1800, 2400), 0))
+    return data
+
+
+# ── KPI Helpers ────────────────────────────────────────────────────────────────
+
+def compute_kpis(data: dict) -> dict:
+    output = data["output_bbl"]
+    uptime = data["uptime_pct"]
+    pressure = data["pressure_psi"]
+    return {
+        "avg_output": round(sum(output) / len(output), 1),
+        "total_output": round(sum(output), 1),
+        "avg_uptime": round(sum(uptime) / len(uptime), 1),
+        "min_uptime": min(uptime),
+        "avg_pressure": round(sum(pressure) / len(pressure), 0),
+        "max_pressure": max(pressure),
+    }
+
+
+# ── Plotting ───────────────────────────────────────────────────────────────────
+
+DARK_BG    = "#1a1a2e"
+PANEL_BG   = "#16213e"
+ACCENT1    = "#0f3460"
+LINE1      = "#e94560"
+LINE2      = "#53d8fb"
+LINE3      = "#f5a623"
+TEXT_COLOR = "#e0e0e0"
+
+
+def build_dashboard(data: dict, save_path: str = "dashboard.png") -> None:
+    kpis = compute_kpis(data)
+    dates = data["dates"]
+
+    fig = plt.figure(figsize=(16, 10), facecolor=DARK_BG)
+    fig.suptitle("Production Data Dashboard", fontsize=20, fontweight="bold",
+                 color=TEXT_COLOR, y=0.97)
+
+    gs = gridspec.GridSpec(3, 3, figure=fig, hspace=0.55, wspace=0.35,
+                           top=0.91, bottom=0.07)
+
+    # ── KPI tiles (top row) ──────────────────────────────────────────────────
+    kpi_defs = [
+        ("Avg Daily Output", f"{kpis['avg_output']:,} bbl", LINE1),
+        ("Total Output (30d)", f"{kpis['total_output']:,} bbl", LINE2),
+        ("Avg Uptime", f"{kpis['avg_uptime']}%", LINE3),
+    ]
+    for col, (label, value, color) in enumerate(kpi_defs):
+        ax = fig.add_subplot(gs[0, col])
+        ax.set_facecolor(PANEL_BG)
+        ax.text(0.5, 0.62, value, transform=ax.transAxes,
+                fontsize=22, fontweight="bold", color=color,
+                ha="center", va="center")
+        ax.text(0.5, 0.25, label, transform=ax.transAxes,
+                fontsize=11, color=TEXT_COLOR, ha="center", va="center")
+        ax.axis("off")
+        for spine in ax.spines.values():
+            spine.set_edgecolor(color)
+            spine.set_linewidth(1.5)
+            spine.set_visible(True)
+
+    # ── Output chart ────────────────────────────────────────────────────────
+    ax1 = fig.add_subplot(gs[1, :])
+    ax1.set_facecolor(PANEL_BG)
+    ax1.plot(dates, data["output_bbl"], color=LINE1, linewidth=2, marker="o",
+             markersize=3, label="Daily Output (bbl)")
+    ax1.fill_between(dates, data["output_bbl"], alpha=0.15, color=LINE1)
+    ax1.axhline(kpis["avg_output"], color=LINE1, linestyle="--",
+                linewidth=1, alpha=0.6, label=f"Average ({kpis['avg_output']} bbl)")
+    _style_ax(ax1, "Daily Well Output (bbl)", dates)
+
+    # ── Uptime chart ─────────────────────────────────────────────────────────
+    ax2 = fig.add_subplot(gs[2, :2])
+    ax2.set_facecolor(PANEL_BG)
+    ax2.bar(dates, data["uptime_pct"], color=LINE2, alpha=0.75, width=0.8)
+    ax2.axhline(95, color="white", linestyle=":", linewidth=1, alpha=0.4, label="95% target")
+    _style_ax(ax2, "Uptime %", dates)
+    ax2.set_ylim(80, 102)
+
+    # ── Pressure chart ───────────────────────────────────────────────────────
+    ax3 = fig.add_subplot(gs[2, 2])
+    ax3.set_facecolor(PANEL_BG)
+    ax3.plot(dates, data["pressure_psi"], color=LINE3, linewidth=1.5,
+             marker=".", markersize=4)
+    ax3.axhline(2200, color=LINE3, linestyle="--", linewidth=1,
+                alpha=0.5, label="Alert threshold (2200 psi)")
+    _style_ax(ax3, "Wellhead Pressure (psi)", dates)
+    ax3.legend(fontsize=7, labelcolor=TEXT_COLOR, facecolor=PANEL_BG, edgecolor=ACCENT1)
+
+    plt.savefig(save_path, dpi=150, bbox_inches="tight", facecolor=DARK_BG)
+    print(f"[Dashboard] Saved → {save_path}")
+
+
+def _style_ax(ax, title: str, dates) -> None:
+    ax.set_title(title, color=TEXT_COLOR, fontsize=12, pad=8)
+    ax.tick_params(colors=TEXT_COLOR, labelsize=8)
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
+    ax.xaxis.set_major_locator(mdates.WeekdayLocator(interval=1))
+    plt.setp(ax.xaxis.get_majorticklabels(), rotation=30, ha="right")
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#444466")
+    ax.yaxis.label.set_color(TEXT_COLOR)
+    ax.set_facecolor(PANEL_BG)
+    if ax.get_legend():
+        ax.legend(fontsize=8, labelcolor=TEXT_COLOR,
+                  facecolor=PANEL_BG, edgecolor=ACCENT1)
+
+
+# ── Entry Point ────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    print("[Dashboard] Generating production data...")
+    data = generate_production_data(days=30)
+
+    print("[Dashboard] Simulating real-time refresh...")
+    data = refresh_data(data)
+
+    kpis = compute_kpis(data)
+    print(f"[Dashboard] KPIs → Avg Output: {kpis['avg_output']} bbl | "
+          f"Avg Uptime: {kpis['avg_uptime']}% | Avg Pressure: {kpis['avg_pressure']} psi")
+
+    build_dashboard(data, save_path="dashboard.png")
+    print("[Dashboard] Done.")
